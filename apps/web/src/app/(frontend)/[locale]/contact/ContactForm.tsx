@@ -9,6 +9,11 @@ const initialState: EnquiryState = { status: "idle" };
 export function ContactForm() {
   const [state, formAction, pending] = useActionState(submitEnquiry, initialState);
 
+  // React resets an uncontrolled form once the action completes, restoring each field to its
+  // defaultValue. Feeding the submitted values back in means a failed send repopulates the
+  // form instead of wiping it — nobody has to retype their enquiry because our email failed.
+  const v = state.values;
+
   if (state.status === "success") {
     return (
       <div className="rounded-xl border-l-strong border-accent bg-surface-raised p-6 shadow-1 md:p-8">
@@ -34,16 +39,19 @@ export function ContactForm() {
       ) : null}
 
       <div className="grid gap-5 sm:grid-cols-2">
-        <Input label="First name" name="firstName" autoComplete="given-name" required error={state.fieldErrors?.firstName} />
-        <Input label="Last name" name="lastName" autoComplete="family-name" />
+        <Input label="First name" name="firstName" autoComplete="given-name" required defaultValue={v?.firstName} error={state.fieldErrors?.firstName} />
+        <Input label="Last name" name="lastName" autoComplete="family-name" defaultValue={v?.lastName} />
       </div>
-      <Input label="Email" name="email" type="email" autoComplete="email" required error={state.fieldErrors?.email} />
-      <Input label="Phone" name="phone" type="tel" autoComplete="tel" required error={state.fieldErrors?.phone} />
+      <Input label="Email" name="email" type="email" autoComplete="email" required defaultValue={v?.email} error={state.fieldErrors?.email} />
+      <Input label="Phone" name="phone" type="tel" autoComplete="tel" required defaultValue={v?.phone} error={state.fieldErrors?.phone} />
 
       <RadioGroup
+        // Keyed so a repopulating value remounts the group: RadioGroup is uncontrolled, and
+        // an uncontrolled component ignores a defaultValue that changes after it mounted.
+        key={`enquiryType-${v?.enquiryType ?? "default"}`}
         legend="What is your enquiry about?"
         name="enquiryType"
-        defaultValue="Support at Home"
+        defaultValue={v?.enquiryType ?? "Support at Home"}
         options={[
           { value: "Support at Home", label: "Support at Home" },
           { value: "CHSP", label: "CHSP" },
@@ -53,9 +61,10 @@ export function ContactForm() {
       />
 
       <RadioGroup
+        key={`preferredLanguage-${v?.preferredLanguage ?? "default"}`}
         legend="Preferred language"
         name="preferredLanguage"
-        defaultValue="English"
+        defaultValue={v?.preferredLanguage ?? "English"}
         options={[
           { value: "English", label: "English" },
           { value: "Greek", label: "Greek" },
@@ -67,6 +76,7 @@ export function ContactForm() {
         name="message"
         rows={5}
         required
+        defaultValue={v?.message}
         description="Tell us a little about what you need — for yourself or someone you love."
         error={state.fieldErrors?.message}
       />

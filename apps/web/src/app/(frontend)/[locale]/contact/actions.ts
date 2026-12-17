@@ -10,16 +10,41 @@ const DEFAULT_ENQUIRY_INBOX = "admin@gocsacc.org.au";
 const CALL_US_INSTEAD =
   "Sorry — we couldn't send your message just now. Please call us on (08) 7088 0500 or email admin@gocsacc.org.au and we'll help straight away.";
 
+/** What the person typed, echoed back so a failed submit never empties the form. */
+export interface EnquiryValues {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  enquiryType: string;
+  preferredLanguage: string;
+  message: string;
+}
+
 export interface EnquiryState {
   status: "idle" | "success" | "error";
   message?: string;
   fieldErrors?: Record<string, string>;
+  /** Present on every error, so the form can repopulate itself. */
+  values?: EnquiryValues;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function clean(value: FormDataEntryValue | null): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+/**
+ * Last line of defence: an enquiry we could not send is written to the server log in full,
+ * under a single searchable marker, so it can still be found and answered by hand. Losing a
+ * message from someone seeking aged care is the worst outcome here — worse than the enquiry
+ * sitting in a log — so this runs on every failure path.
+ */
+function recordUndelivered(reason: string, inbox: string, body: string): void {
+  console.error(
+    `[enquiry:UNDELIVERED] ${reason}. Intended for ${inbox}. Full enquiry follows:\n${body}`,
+  );
 }
 
 /**
@@ -47,6 +72,18 @@ export async function submitEnquiry(
     return { status: "success", message: "Thank you — your enquiry has been received." };
   }
 
+  // Echoed back on every failure path. Someone describing their mother's care needs must
+  // never have to retype it because delivery failed at our end.
+  const values: EnquiryValues = {
+    firstName,
+    lastName,
+    email,
+    phone,
+    enquiryType,
+    preferredLanguage,
+    message,
+  };
+
   const fieldErrors: Record<string, string> = {};
   if (!firstName) fieldErrors.firstName = "Please tell us your name.";
   if (!email) fieldErrors.email = "Please add an email address.";
@@ -55,7 +92,7 @@ export async function submitEnquiry(
   if (!message) fieldErrors.message = "Please add a short message.";
 
   if (Object.keys(fieldErrors).length > 0) {
-    return { status: "error", message: "Please check the highlighted fields.", fieldErrors };
+    return { status: "error", message: "Please check the highlighted fields.", fieldErrors, values };
   }
 
   const fullName = [firstName, lastName].filter(Boolean).join(" ");
@@ -86,11 +123,8 @@ export async function submitEnquiry(
     // Someone asking for aged care must not be left waiting for a reply that can't come.
     if (!emailProvider.delivers) {
       if (isProduction(env)) {
-        console.error(
-          "[enquiry] Email provider cannot deliver (EMAIL_PROVIDER=%s). Enquiry NOT sent.",
-          emailProvider.name,
-        );
-        return { status: "error", message: CALL_US_INSTEAD };
+        recordUndelivered(`provider "${emailProvider.name}" cannot deliver`, inbox, text);
+        return { status: "error", message: CALL_US_INSTEAD, values };
       }
       // Non-production: log it so the form stays testable locally.
       console.warn("[enquiry] Non-production environment — logging instead of sending.");
@@ -104,8 +138,8 @@ export async function submitEnquiry(
       locale: isGreek ? "el" : "en",
     });
   } catch (err) {
-    console.error("[enquiry] Failed to send enquiry:", err);
-    return { status: "error", message: CALL_US_INSTEAD };
+    recordUndelivered(`send failed: ${err instanceof Error ? err.message : String(err)}`, inbox, text);
+    return { status: "error", message: CALL_US_INSTEAD, values };
   }
 
   return {
