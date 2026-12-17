@@ -1,10 +1,36 @@
 "use client";
 
 import { useActionState } from "react";
-import { Button, Input, RadioGroup, Textarea } from "@gocsa/ui";
-import { submitEnquiry, type EnquiryState } from "./actions";
+import { Button, Input, RadioGroup, Textarea, buttonVariants, cn } from "@gocsa/ui";
+import { submitEnquiry, type EnquiryState, type EnquiryValues } from "./actions";
 
 const initialState: EnquiryState = { status: "idle" };
+
+const ENQUIRY_INBOX = "admin@gocsacc.org.au";
+
+/**
+ * Builds a pre-filled message in the person's own email app. This is the last line of
+ * defence: if our server cannot send the enquiry, they can still send it themselves in one
+ * tap, with everything they typed already in it, and nothing of ours has to be working.
+ */
+function mailtoHref(v: EnquiryValues): string {
+  const name = [v.firstName, v.lastName].filter(Boolean).join(" ");
+  const body = [
+    `Name: ${name}`,
+    `Email: ${v.email}`,
+    `Phone: ${v.phone}`,
+    `Enquiry about: ${v.enquiryType}`,
+    `Preferred language: ${v.preferredLanguage}`,
+    "",
+    v.message,
+  ].join("\n");
+  const params = new URLSearchParams({
+    subject: `Website enquiry — ${v.enquiryType}${name ? ` — ${name}` : ""}`,
+    body,
+  });
+  // URLSearchParams encodes spaces as "+", which mail clients show literally in the body.
+  return `mailto:${ENQUIRY_INBOX}?${params.toString().replace(/\+/g, "%20")}`;
+}
 
 export function ContactForm() {
   const [state, formAction, pending] = useActionState(submitEnquiry, initialState);
@@ -32,7 +58,23 @@ export function ContactForm() {
 
   return (
     <form action={formAction} className="flex flex-col gap-5" noValidate>
-      {state.status === "error" && state.message ? (
+      {state.status === "error" && state.failure === "delivery" && v ? (
+        <div role="alert" className="rounded-md bg-error-surface px-4 py-4">
+          <p className="font-body text-sm text-error">{state.message}</p>
+          <p className="mt-2 font-body text-sm text-error">
+            Your details are still filled in below — nothing has been lost. You can also send
+            this enquiry straight from your own email app:
+          </p>
+          <div className="mt-3 flex flex-wrap gap-3">
+            <a href={mailtoHref(v)} className={cn(buttonVariants({ variant: "primary" }))}>
+              Send using my email app
+            </a>
+            <a href="tel:+61870880500" className={cn(buttonVariants({ variant: "secondary" }))}>
+              Call (08) 7088 0500
+            </a>
+          </div>
+        </div>
+      ) : state.status === "error" && state.message ? (
         <p role="alert" className="rounded-md bg-error-surface px-4 py-3 font-body text-sm text-error">
           {state.message}
         </p>

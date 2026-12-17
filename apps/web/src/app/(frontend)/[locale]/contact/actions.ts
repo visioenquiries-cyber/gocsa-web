@@ -27,6 +27,12 @@ export interface EnquiryState {
   fieldErrors?: Record<string, string>;
   /** Present on every error, so the form can repopulate itself. */
   values?: EnquiryValues;
+  /**
+   * "validation" — the person needs to correct something.
+   * "delivery"   — their enquiry was fine but we could not send it, so the form offers a
+   *                way for them to send it themselves rather than leaving them stuck.
+   */
+  failure?: "validation" | "delivery";
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -92,7 +98,13 @@ export async function submitEnquiry(
   if (!message) fieldErrors.message = "Please add a short message.";
 
   if (Object.keys(fieldErrors).length > 0) {
-    return { status: "error", message: "Please check the highlighted fields.", fieldErrors, values };
+    return {
+      status: "error",
+      message: "Please check the highlighted fields.",
+      fieldErrors,
+      values,
+      failure: "validation",
+    };
   }
 
   const fullName = [firstName, lastName].filter(Boolean).join(" ");
@@ -124,7 +136,7 @@ export async function submitEnquiry(
     if (!emailProvider.delivers) {
       if (isProduction(env)) {
         recordUndelivered(`provider "${emailProvider.name}" cannot deliver`, inbox, text);
-        return { status: "error", message: CALL_US_INSTEAD, values };
+        return { status: "error", message: CALL_US_INSTEAD, values, failure: "delivery" };
       }
       // Non-production: log it so the form stays testable locally.
       console.warn("[enquiry] Non-production environment — logging instead of sending.");
@@ -139,7 +151,7 @@ export async function submitEnquiry(
     });
   } catch (err) {
     recordUndelivered(`send failed: ${err instanceof Error ? err.message : String(err)}`, inbox, text);
-    return { status: "error", message: CALL_US_INSTEAD, values };
+    return { status: "error", message: CALL_US_INSTEAD, values, failure: "delivery" };
   }
 
   return {
